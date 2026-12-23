@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -11,7 +12,9 @@ namespace Jellyfin.Plugin.PlaybackHelpers;
 /// <summary>
 /// Wakes the disks a film or episode lives on before playback starts, so the first seconds
 /// don't wait for a spun-down drive. Reads the start and the end of the file, where players
-/// look first (headers, then the index of an MP4 or the cues of an MKV).
+/// look first (headers, then the index of an MP4 or the cues of an MKV), after one small read at a
+/// random place: the ends may still be in the server's memory from last time, and then reading
+/// them alone would leave the disk asleep.
 /// </summary>
 [ApiController]
 [Route("PlaybackHelpers")]
@@ -19,6 +22,7 @@ public class WarmupController : ControllerBase
 {
     private const int HeadBytes = 8 * 1024 * 1024;
     private const int TailBytes = 2 * 1024 * 1024;
+    private const int ProbeBytes = 4096;
 
     // Item id -> when it was last read, so opening the same page again doesn't read it again
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTime> Recent = new();
@@ -82,7 +86,17 @@ public class WarmupController : ControllerBase
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
+            var started = Stopwatch.GetTimestamp();
             var buffer = new byte[1024 * 1024];
+            var middle = stream.Length - HeadBytes - TailBytes;
+            if (middle > 0)
+            {
+                stream.Seek(HeadBytes + Random.Shared.NextInt64(middle), SeekOrigin.Begin);
+                _ = stream.Read(buffer, 0, ProbeBytes);
+                stream.Seek(0, SeekOrigin.Begin);
+            }
+
+            var firstRead = Stopwatch.GetElapsedTime(started);
             var left = HeadBytes;
             while (left > 0)
             {
@@ -110,10 +124,16 @@ public class WarmupController : ControllerBase
                     left -= n;
                 }
             }
+
+            _logger.LogInformation(
+                "Warmed up {Path} in {Total} ms (disk answered after {First} ms)",
+                path,
+                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                (long)firstRead.TotalMilliseconds);
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Warmup read failed");
+            _logger.LogWarning(ex, "Could not warm up {Path}", path);
         }
     }
 }

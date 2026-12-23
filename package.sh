@@ -25,6 +25,6 @@ cat > "$out/meta.json" <<JSON
   "assemblies": []
 }
 JSON
-(cd "$out" && zip -qr "../PlaybackHelpers_${VERSION}_jellyfin-12.zip" .)
+(cd "$out" && zip -qr "../PlaybackHelpers_${VERSION}.zip" .)
 rm -rf "$out"
 ls dist

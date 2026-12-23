@@ -1,19 +1,51 @@
 name: Build
+
+# Builds the plugin. On main, a new version in VERSION is published as a GitHub release
+# (tag plugin-v<version>) with the zip and a Jellyfin repository manifest, so that Jellyfin can
+# install and update the plugin from
+#   https://github.com/perlingon/jellyfin-plugin-playback-helpers/releases/latest/download/manifest.json
+
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: sh package.sh
+      - name: Package
+        run: sh package.sh
       - uses: actions/upload-artifact@v4
         with:
           name: PlaybackHelpers
           path: dist/*.zip
+
+      - name: Release new version
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          version=$(cat VERSION)
+          tag="plugin-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already released; bump VERSION to publish a new one."
+            exit 0
+          fi
+          # Earlier versions come from the current manifest, if there is one.
+          gh release download --pattern manifest.json --dir dist/old 2>/dev/null || true
+          python3 manifest.py \
+            --zip "dist/PlaybackHelpers_$version.zip" \
+            --url "https://github.com/${{ github.repository }}/releases/download/$tag/PlaybackHelpers_$version.zip" \
+            --old dist/old/manifest.json \
+            --out dist/manifest.json
+          gh release create "$tag" --title "Playback Helpers $version" --notes-file dist/changelog.txt --latest \
+            "dist/PlaybackHelpers_$version.zip" dist/manifest.json
