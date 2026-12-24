@@ -18,7 +18,7 @@ cat > "$out/meta.json" <<JSON
   "targetAbi": "12.0.0.0",
   "version": "$VERSION",
   "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "changelog": "First version.",
+  "changelog": "The time in the log now includes opening the file, which can be what wakes the disk.",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "",
