@@ -85,8 +85,9 @@ public class WarmupController : ControllerBase
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
+            // Opening the file can be what wakes the disk, so the clock starts before it
             var started = Stopwatch.GetTimestamp();
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
             var buffer = new byte[1024 * 1024];
             var middle = stream.Length - HeadBytes - TailBytes;
             if (middle > 0)
